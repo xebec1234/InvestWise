@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InvestWise</title>
+<style>
+  :root {
+    --primary: #16324F;
+    --accent: #16A36A;
+    --bg: #F5F7FA;
+    --card: #FFFFFF;
+    --text: #172B4D;
+    --muted: #64748B;
+    --border: #E2E8F0;
+    --error: #C53030;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+  main { max-width: 640px; margin: 0 auto; padding: 32px 16px 48px; }
+  header h1 { margin: 0; color: var(--primary); font-size: 1.5rem; }
+  header p { margin: 4px 0 24px; color: var(--muted); }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+    margin-bottom: 20px;
+  }
+  h2 { margin: 0 0 16px; font-size: 1.1rem; color: var(--primary); }
+  .field { margin-bottom: 16px; }
+  label { display: block; font-weight: 600; margin-bottom: 6px; font-size: .9rem; }
+  .input-wrap { display: flex; align-items: center; gap: 8px; }
+  .input-wrap span { color: var(--muted); min-width: 1.2em; }
+  input {
+    width: 100%;
+    padding: 10px 12px;
+    font-size: 1rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+  }
+  input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  input.invalid { border-color: var(--error); }
+  .error { color: var(--error); font-size: .85rem; min-height: 1.2em; margin-top: 4px; }
+  .buttons { display: flex; gap: 10px; margin-top: 8px; }
+  button {
+    padding: 11px 20px;
+    font-size: 1rem;
+    font-weight: 600;
+    border-radius: 8px;
+    border: 1px solid var(--primary);
+    cursor: pointer;
+  }
+  .primary { background: var(--primary); color: #fff; flex: 1; }
+  .secondary { background: #fff; color: var(--primary); }
+  .results[hidden] { display: none; }
+  .big-label { color: var(--muted); font-size: .8rem; letter-spacing: .05em; }
+  .big-value { font-size: 2.2rem; font-weight: 700; color: var(--accent); margin: 2px 0 16px; word-break: break-word; }
+  .row { display: flex; justify-content: space-between; padding-top: 12px; border-top: 1px solid var(--border); }
+  .row strong { color: var(--primary); }
+  .disclaimer { color: var(--muted); font-size: .8rem; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>InvestWise</h1>
+    <p>See how consistent monthly investing could grow over time.</p>
+  </header>
+
+  <form id="calc-form" class="card" novalidate>
+    <h2>Your investment details</h2>
+
+    <div class="field">
+      <label for="monthly">Monthly investment</label>
+      <div class="input-wrap"><span>₱</span>
+        <input id="monthly" type="text" inputmode="decimal" autocomplete="off">
+      </div>
+      <div class="error" id="monthly-error"></div>
+    </div>
+
+    <div class="field">
+      <label for="rate">Expected annual return</label>
+      <div class="input-wrap">
+        <input id="rate" type="text" inputmode="decimal" autocomplete="off"><span>%</span>
+      </div>
+      <div class="error" id="rate-error"></div>
+    </div>
+
+    <div class="field">
+      <label for="years">Investment duration</label>
+      <div class="input-wrap">
+        <input id="years" type="text" inputmode="numeric" autocomplete="off"><span>years</span>
+      </div>
+      <div class="error" id="years-error"></div>
+    </div>
+
+    <div class="buttons">
+      <button type="submit" class="primary">Calculate projection</button>
+      <button type="button" class="secondary" id="reset">Reset</button>
+    </div>
+  </form>
+
+  <section class="card results" id="results" hidden aria-live="polite">
+    <h2>Your projected results</h2>
+    <div class="big-label">PROJECTED VALUE</div>
+    <div class="big-value" id="out-value"></div>
+    <div class="row"><span>Total invested</span><strong id="out-invested"></strong></div>
+  </section>
+
+  <p class="disclaimer">
+    Illustrative estimate only. Assumes a constant annual return compounded monthly, with deposits at the
+    end of each month. Returns are not guaranteed; taxes, fees, and inflation are not included.
+  </p>
+</main>
+
+<script>
+  const DEFAULTS = { monthly: "5000", rate: "8", years: "10" };
+
+  const els = {
+    form: document.getElementById("calc-form"),
+    monthly: document.getElementById("monthly"),
+    rate: document.getElementById("rate"),
+    years: document.getElementById("years"),
+    results: document.getElementById("results"),
+    outValue: document.getElementById("out-value"),
+    outInvested: document.getElementById("out-invested"),
+  };
+
+  const pesoFormatter = new Intl.NumberFormat("en-PH", {
+    style: "currency",
+    currency: "PHP",
+    maximumFractionDigits: 0,
+  });
+
+  function formatCurrency(amount) {
+    return pesoFormatter.format(Math.round(amount));
+  }
+
+  function getInputValues() {
+    return {
+      monthly: els.monthly.value.trim().replace(/,/g, ""),
+      rate: els.rate.value.trim(),
+      years: els.years.value.trim(),
+    };
+  }
+
+  function isNumeric(text) {
+    return /^\d*\.?\d+$/.test(text) || /^\d+\.$/.test(text);
+  }
+
+  // Returns { errors: {field: message}, values: {monthly, rate, years} }
+  function validateInputs(raw) {
+    const errors = {};
+
+    if (raw.monthly === "") errors.monthly = "Please complete this field.";
+    else if (!isNumeric(raw.monthly)) errors.monthly = "Please enter numbers only.";
+    else if (parseFloat(raw.monthly) <= 0) errors.monthly = "Please enter a valid monthly investment.";
+
+    if (raw.rate === "") errors.rate = "Please complete this field.";
+    else if (!isNumeric(raw.rate)) errors.rate = "Please enter numbers only.";
+    else if (parseFloat(raw.rate) > 100) errors.rate = "Please enter a return rate between 0% and 100%.";
+
+    if (raw.years === "") errors.years = "Please complete this field.";
+    else if (!isNumeric(raw.years)) errors.years = "Please enter numbers only.";
+    else {
+      const y = parseFloat(raw.years);
+      if (!Number.isInteger(y) || y < 1 || y > 50) errors.years = "Please enter a valid investment duration (whole number, 1–50).";
+    }
+
+    return {
+      errors,
+      values: {
+        monthly: parseFloat(raw.monthly),
+        rate: parseFloat(raw.rate),
+        years: parseFloat(raw.years),
+      },
+    };
+  }
+
+  function calculateTotalInvested(monthly, years) {
+    return monthly * years * 12;
+  }
+
+  // Future value of an ordinary annuity: FV = M * ((1+i)^n - 1) / i
+  function calculateFutureValue(monthly, annualRatePercent, years) {
+    const n = years * 12;
+    const i = annualRatePercent / 100 / 12;
+    if (i === 0) return monthly * n;
+    return monthly * ((Math.pow(1 + i, n) - 1) / i);
+  }
+
+  function showErrors(errors) {
+    ["monthly", "rate", "years"].forEach((field) => {
+      document.getElementById(field + "-error").textContent = errors[field] || "";
+      els[field].classList.toggle("invalid", Boolean(errors[field]));
+    });
+  }
+
+  function displayResults(invested, futureValue) {
+    els.outInvested.textContent = formatCurrency(invested);
+    els.outValue.textContent = formatCurrency(futureValue);
+    els.results.hidden = false;
+  }
+
+  function handleSubmit(event) {
+    event.preventDefault();
+    const { errors, values } = validateInputs(getInputValues());
+    showErrors(errors);
+
+    if (Object.keys(errors).length > 0) {
+      els.results.hidden = true; // don't leave stale results showing
+      return;
+    }
+
+    const invested = calculateTotalInvested(values.monthly, values.years);
+    const futureValue = calculateFutureValue(values.monthly, values.rate, values.years);
+
+    if (!Number.isFinite(invested) || !Number.isFinite(futureValue)) {
+      els.results.hidden = true;
+      showErrors({ monthly: "That amount is too large to calculate." });
+      return;
+    }
+    displayResults(invested, futureValue);
+  }
+
+  function resetCalculator() {
+    els.monthly.value = DEFAULTS.monthly;
+    els.rate.value = DEFAULTS.rate;
+    els.years.value = DEFAULTS.years;
+    showErrors({});
+    els.results.hidden = true;
+  }
+
+  els.form.addEventListener("submit", handleSubmit);
+  document.getElementById("reset").addEventListener("click", resetCalculator);
+  resetCalculator();
+</script>
+</body>
+</html>
